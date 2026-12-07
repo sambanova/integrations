@@ -15,6 +15,9 @@ Table of Contents:
 - [1. Overview](#overview)
 - [2. Setup](#setup)
 - [3. Installation](#installation)
+- [4. Run it](#run-it)
+- [5. Troubleshooting](#troubleshooting)
+- [6. References](#references)
 
 ## 1. Overview
 
@@ -38,70 +41,70 @@ For more details, please refer to the following resources:
 
 ## 2. Setup
 
-1. LLM service and STT service.
-    You can use SambaNova for both your Large Language Model (LLM) service and your Speech-to-Text (STT) service.
-    Add your `SAMBANOVA_API_KEY` to the `.env` file.
-    
+1. LLM service.
+    Add your `SAMBANOVA_API_KEY` to the `.env` file. The example uses `MiniMax-M3.1-Flash` by default.
+    Set `SAMBANOVA_MODEL` to try another model, for example `GLM-5.3`, `gemma-4-31B-it` or `gpt-oss-120b`.
+
     <Tip>
     Get your SambaNova API key [here](https://cloud.sambanova.ai/apis?utm_source=pipecat&utm_medium=external&utm_campaign=cloud_signup).
     </Tip>
 
-2. TTS service.
-    You can choose between [Cartesia](https://cartesia.ai/) and [DeepGram](https://deepgram.com/) as your TTS provider.
+2. Speech services.
+    SambaCloud's public API has no speech-to-text model, so this example uses [Deepgram](https://deepgram.com/)
+    for both speech-to-text and text-to-speech. Add your `DEEPGRAM_API_KEY` to the `.env` file.
 
-    - For Cartesia, add your `CARTESIA_API_KEY` and your `CARTESIA_VOICE_ID` to the `.env` file.
-    - For DeepGram, add your `DEEPGRAM_API_KEY` to the `.env` file.
+    Copy `.env.example` to `.env` and fill in both keys.
 
 3. Transport.
     Transports are the means by which Pipecat clients communicate with their bot services.
     They handle both message exchange between client and server and real-time media transport.
-    Pipecat implements the RTVI standard for these communications.
-
-    Our `run_example()` function receives a transport which can be a
-    `SmallWebRTCTransport`, a `DailyTransport` or a `FastAPIWebsocketTransport`.
-    The global variable `transport_params` defines the transport settings,
-    in this case `audio_out_enabled=True` which means the example will send audio out (and you will hear it).
-
-    `SmallWebRTCTransport` enables peer-to-peer WebRTC connections between clients and your Pipecat application.
-    It implements bidirectional audio and video streaming using WebRTC for real-time communication.
-    This transport is intended for lightweight implementations, particularly for local development and testing.
-
-    For production deployments with scale, consider using the `DailyTransport`, as it has global, low-latency infrastructure.
-    The `DailyTransport` class provides a WebRTC transport layer using [Daily.co](https://www.daily.co/)’s infrastructure.
-    It handles audio/video device management, WebRTC connections, and real-time communication between clients and bots.
+    The Pipecat runner picks the transport for each connection. `bot()` in `main.py` defines the settings for `webrtc`
+    (`SmallWebRTCTransport`, for local development and testing) and `daily` (`DailyTransport`, for production with
+    global, low-latency infrastructure through [Daily.co](https://www.daily.co/)).
 
 ## 3. Installation
 
-Ensure you have Python `>=3.11 <3.13` installed on your system.
-All the packages/tools are listed in the `requirements.txt` file in the project root directory.
-
-If you want to create a Python virtual environment with its built-in module `venv`
-and then install the dependencies using `pip`,
-follow the steps below.
-
-1. Install and update `pip`.
+Ensure you have Python 3.11 or 3.12 installed. The example was tested with Pipecat 1.17.0 on Python 3.12.
+All the packages are listed in the `requirements.txt` file in this directory.
 
 ```bash
 cd integrations/pipecat_integration
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env
 ```
 
-2. Run the `main.py` file with transport option `webrtc`:
+## 4. Run it
 
 ```bash
-cd integrations/pipecat_integration
-python main.py --transport webrtc
+python main.py
 ```
 
-This command will launch the bot: you will see a URL (typically http://localhost:7860) in the console output.
-Open this URL in your browser to join the session.
-The bot will automatically join, greet you, and then disconnect.
-The bot will introduce itself as an expert in meteorology and weather forecasting,
-and you will then be invited to ask a question about the weather in any city and country,
-as well as your preferred temperature unit, Celsius or Fahrenheit.
-The bot will then wait for your question, call the relevant weather tool, and provide a conversational answer.
+The first start takes up to a minute while Pipecat loads its models. When the server is up, open
+http://localhost:7860 in your browser, click connect, and allow the microphone.
 
-## 4. References
-For more details, please refer to the [Sambanova @Pipecat llm docs](https://docs.pipecat.ai/server/services/llm/sambanova) and [Sambanova @Pipecat stt docs](https://docs.pipecat.ai/server/services/stt/sambanova).
+The bot greets you and invites you to ask about the weather in any city, in Celsius or Fahrenheit.
+Ask something like "What is the weather in Tokyo in Celsius?". The bot says "Let me check on that",
+calls the `get_current_weather` function, and answers out loud. The function is a stand-in that always
+returns sunny weather at 20 degrees Celsius (68 degrees Fahrenheit), so replace it with a real weather API.
+
+`MiniMax-M3.1-Flash` and `GLM-5.3` reason before they answer, and on a call that time is silence.
+`main.py` passes `reasoning_effort: low` to SambaCloud to keep the pause before the first word short.
+
+## 5. Troubleshooting
+
+- `ModuleNotFoundError: No module named 'pipecat.examples'` or `... 'sambanova.stt'`: you are running code written
+  for an older Pipecat. Use the `main.py` in this directory with `pipecat-ai==1.17.0`.
+- `DEEPGRAM_API_KEY is not set` or `SAMBANOVA_API_KEY is not set`: copy `.env.example` to `.env` and add the keys.
+- A 400 error that mentions the `developer` role: `gemma-4-31B-it` rejects that role. Keep the kick-off message in
+  `main.py` as a `user` message.
+- A 404 `model_not_found`: model IDs are case-sensitive. Use the exact ID from the
+  [SambaCloud models](https://docs.sambanova.ai/docs/en/models/sambacloud-models) page.
+- The bot says "Let me check on that" twice: your question reached the bot as two separate turns, for example
+  "What is the weather in Tokyo?" and "Celsius please." Ask in one sentence.
+
+## 6. References
+For more details, please refer to the [Pipecat docs](https://docs.pipecat.ai/), the
+[SambaNova @Pipecat LLM docs](https://docs.pipecat.ai/server/services/llm/sambanova) and the
+[SambaNova integration guide for Pipecat](https://docs.sambanova.ai/docs/en/integrations/pipecat).
