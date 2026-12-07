@@ -35,7 +35,7 @@ The system consists of two main agents orchestrated by Docker Compose, which pla
 ### 🦆 Main (Main Agent)
 
 - **Role**: SambaNova assistant and project coordinator
-- **Model**: SambaNova Llama 4 Maverick (Llama-4-Maverick-17B-128E-Instruct)
+- **Model**: SambaNova MiniMax-M3.1-Flash
 - **Provider**: SambaNova API
 - **Capabilities**: Describe multimodal info and routes requests to appropriate sub-agent based on user needs
 
@@ -73,7 +73,7 @@ The system consists of two main agents orchestrated by Docker Compose, which pla
 ```env
 SAMBANOVA_API_KEY=<your_sambanova_api_key>
 SAMBANOVA_BASE_URL=https://api.sambanova.ai/v1
-SAMBANOVA_CHAT_MODEL=Llama-4-Maverick-17B-128E-Instruct
+SAMBANOVA_CHAT_MODEL=MiniMax-M3.1-Flash
 ```
 
 > look at the `.env.sample` file
