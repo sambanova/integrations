@@ -34,7 +34,7 @@ Open `.env` and add your two keys. The other settings are optional:
 | --- | --- | --- |
 | `SAMBANOVA_API_KEY` | | required |
 | `CARTESIA_API_KEY` | | required |
-| `SAMBANOVA_MODEL` | `Meta-Llama-3.3-70B-Instruct` | any [SambaCloud model](https://docs.sambanova.ai/cloud/docs/get-started/supported-models) |
+| `SAMBANOVA_MODEL` | `MiniMax-M3.1-Flash` | any [SambaCloud model](https://docs.sambanova.ai/cloud/docs/get-started/supported-models) |
 | `CARTESIA_MODEL` | `sonic-3.6` | |
 | `CARTESIA_VOICE_ID` | `6ccbfb76-1fc6-48f7-b71d-91ac6298247b` | any voice from the [Cartesia voice library](https://play.cartesia.ai/voices) |
 
@@ -45,16 +45,18 @@ python main.py
 ```
 
 ```text
-Connected to Cartesia in 759 ms. Model: Meta-Llama-3.3-70B-Instruct.
+Connected to Cartesia in 1760 ms. Model: MiniMax-M3.1-Flash.
 Type a question and press Enter. Ctrl-C stops an answer, "exit" quits.
 
 you > why is the sky blue?
 
-  The sky is blue because of the way light behaves when it enters our atmosphere. When sunlight comes in, it's made up of all different colors, but our atmosphere scatters the shorter, blue wavelengths more than the others. This scattering effect is what gives the sky its blue color, and it's why it usually looks blue on a sunny day. It's pretty cool how it all works together like that.
+  The sky looks blue because of Rayleigh scattering. Sunlight is made up of all colors, and when it hits the tiny gas molecules in the air, those molecules scatter short wavelengths much more strongly than long ones. Blue light has a short wavelength, so it gets bounced around in every direction across the sky — which is why you see blue no matter which way you look.
 
-  first token    662 ms   (SambaNova inference: 160 ms)
-  first sound   1008 ms   (Cartesia)
-  audio 22.4 s generated in 5.2 s  (4.3x realtime)
+A couple of fun details: violet light scatters even more than blue, but the sun produces less of it and our eyes are more sensitive to blue, so blue wins. And at sunrise or sunset, sunlight travels through much more atmosphere, so nearly all the blue scatters away and you're left with the red and orange.
+
+  first token   1925 ms   (SambaNova inference: 421 ms)
+  first sound   2284 ms   (Cartesia)
+  audio 41.3 s generated in 5.7 s  (7.3x realtime)
 ```
 
 - **first token**: when the first word of the answer reached your machine. In brackets is SambaNova's own
@@ -90,9 +92,10 @@ async for event in ctx.receive():     # runs at the same time, in its own task
 
 A few details worth knowing:
 
-- **Reasoning models.** The default, Llama 3.3, answers straight away. A reasoning model such as `gpt-oss-120b`
-  thinks first, and that time is silence. For gpt-oss models the request sets `reasoning_effort='low'`, and only
-  the answer itself (`delta.content`) is ever spoken, never the reasoning.
+- **Reasoning models.** The default, `MiniMax-M3.1-Flash`, is a reasoning model, like `GLM-5.3` and
+  `gpt-oss-120b`. It thinks first, and that time is silence. For these models the request sets
+  `reasoning_effort='low'`, and only the answer itself (`delta.content`) is ever spoken, never the reasoning.
+  `gemma-4-31B-it` does not reason, so it needs no setting.
 - **English only.** The voice is asked for English (`language='en'` in `main.py`). An answer in another language
   is still read out, but with an English accent. Cartesia supports other languages: change `language` and pick a
   voice for it.
@@ -110,5 +113,6 @@ A few details worth knowing:
 - **`Cartesia: …`**: the message is Cartesia's. A wrong `CARTESIA_VOICE_ID` or a plan without access to
   `CARTESIA_MODEL` are the usual causes.
 - **`You need to install cartesia[websockets]`**: install from `requirements.txt`, which includes that extra.
-- **Silence before the first word**: if you switched to a reasoning model such as `gpt-oss-120b`, go back to the
-  default, `Meta-Llama-3.3-70B-Instruct`.
+- **Silence before the first word**: the model is probably reasoning first. `main.py` already asks the
+  `MiniMax`, `GLM` and `gpt-oss` families for `reasoning_effort='low'`. If you use another reasoning model, add its
+  name prefix to `REASONING_MODELS` in `main.py`, or switch to `gemma-4-31B-it`, which does not reason.

@@ -30,7 +30,7 @@ load_dotenv()
 SAMPLE_RATE = 44100
 BYTES_PER_SECOND = SAMPLE_RATE * 2  # 16-bit mono
 
-DEFAULT_MODEL = 'Meta-Llama-3.3-70B-Instruct'
+DEFAULT_MODEL = 'MiniMax-M3.1-Flash'
 DEFAULT_TTS_MODEL = 'sonic-3.6'
 DEFAULT_VOICE = '6ccbfb76-1fc6-48f7-b71d-91ac6298247b'
 
@@ -56,9 +56,13 @@ def require_env(name: str) -> str:
     return value
 
 
+# Model families that reason before they answer.
+REASONING_MODELS = ('gpt-oss', 'MiniMax', 'GLM')
+
+
 def reasoning_effort(model: str) -> Literal['low'] | None:
-    """gpt-oss models reason before they answer, and that time is silence. Keep it short."""
-    return 'low' if model.startswith('gpt-oss') else None
+    """Reasoning models think before they answer, and that time is silence. Keep it short."""
+    return 'low' if model.startswith(REASONING_MODELS) else None
 
 
 class PcmBuffer:
