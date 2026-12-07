@@ -247,9 +247,9 @@
       "parameters": {
         "model": {
           "__rl": true,
-          "value": "Llama-4-Maverick-17B-128E-Instruct",
+          "value": "MiniMax-M3.1-Flash",
           "mode": "list",
-          "cachedResultName": "Llama-4-Maverick-17B-128E-Instruct"
+          "cachedResultName": "MiniMax-M3.1-Flash"
         },
         "options": {}
       },
@@ -274,9 +274,9 @@
       "parameters": {
         "model": {
           "__rl": true,
-          "value": "Llama-4-Maverick-17B-128E-Instruct",
+          "value": "MiniMax-M3.1-Flash",
           "mode": "list",
-          "cachedResultName": "Llama-4-Maverick-17B-128E-Instruct"
+          "cachedResultName": "MiniMax-M3.1-Flash"
         },
         "options": {}
       },

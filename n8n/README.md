@@ -58,7 +58,7 @@ Follow the steps below to import and run the workflow in your own n8n environmen
 
 * Open each **Chat Model** node in the workflow.
 * Open the Credential menu and add your SambaNova Cloud `API key` and `Base URL` https://api.sambanova.ai/v1. (Note that SambaNova Cloud supports OpenAI-compatible APIs.)
-* In the `Model` list, select an appropriate model, e.g., `Llama-4-Maverick-17B-128E-Instruct`.
+* In the `Model` list, select an appropriate model, e.g., `MiniMax-M3.1-Flash`.
 
 #### Example: Chat Model configuration
 <img src="images/n8n_llm.png" alt="Chat Model Setup" width="400" />
