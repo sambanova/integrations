@@ -1,0 +1,25 @@
+{
+  "name": "copilotkit-sambanova",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "matrix": "node matrix.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "3.0.147",
+    "@copilotkit/react-core": "1.91.0",
+    "@copilotkit/runtime": "1.91.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "typescript": "7.0.2"
+  }
+}
