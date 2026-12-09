@@ -4,195 +4,191 @@
 # SPDX-License-Identifier: BSD 2-Clause License
 #
 
-# General
-import argparse
+"""A voice weather agent: SambaCloud for the LLM, Deepgram for speech, Pipecat to run the pipeline.
+
+    python main.py
+
+Open http://localhost:7860 in a browser, allow the microphone, and ask about the weather in any city.
+"""
+
 import os
+import time
 from typing import Any
 
 from dotenv import load_dotenv
 from loguru import logger
-
-# Pipecat
-from pipecat.adapters.schemas.function_schema import FunctionSchema
-from pipecat.adapters.schemas.tools_schema import ToolsSchema
+from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.frames.frames import LLMRunFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.runner import PipelineRunner
-from pipecat.pipeline.task import PipelineParams, PipelineTask
-from pipecat.processors.aggregators.openai_llm_context import OpenAILLMContext
-
-# If using Cartesia for TTS
-from pipecat.services.cartesia.tts import CartesiaTTSService
-
-# If using DeepGram for TTS
-# from pipecat.services.deepgram.tts import DeepgramTTSService
-# For function calling
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
+from pipecat.runner.types import RunnerArguments
+from pipecat.runner.utils import create_transport
+from pipecat.services.deepgram.stt import DeepgramSTTService
+from pipecat.services.deepgram.tts import DeepgramTTSService
 from pipecat.services.llm_service import FunctionCallParams
-
-# SambaNova LLM and STT
 from pipecat.services.sambanova.llm import SambaNovaLLMService
-from pipecat.services.sambanova.stt import SambaNovaSTTService
-
-# Transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
-from pipecat.transports.network.fastapi_websocket import FastAPIWebsocketParams
-from pipecat.transports.services.daily import DailyParams
+from pipecat.transports.daily.transport import DailyParams
+from pipecat.workers.runner import WorkerRunner
 
-# Environment variables
 load_dotenv(override=True)
 
+MODEL = os.getenv('SAMBANOVA_MODEL') or 'MiniMax-M3.1-Flash'
 
-# Define function to call
-async def fetch_weather(params: FunctionCallParams) -> Any:
-    """Mock function that fetches the weather forcast from an API."""
+# Models that reason before they answer and were checked to accept reasoning_effort on SambaCloud. On a call the time
+# spent reasoning is silence, so these are asked to keep it short. Other models do not get the setting.
+REASONING_MODELS = frozenset({'MiniMax-M3.1-Flash', 'GLM-5.3', 'gpt-oss-120b'})
 
-    await params.result_callback({'conditions': 'nice', 'temperature': '20 Degrees Celsius'})
+# The two keys the example cannot run without. They are checked when the program starts, because run_bot only runs
+# once a browser connects, and by then the server is already up and the failure is hard to see.
+REQUIRED_ENV = ('SAMBANOVA_API_KEY', 'DEEPGRAM_API_KEY')
 
+# "Let me check on that" is said once per question. A question that reaches the bot as two turns would otherwise make
+# the bot say it twice in a row.
+FILLER_COOLDOWN_S = 10.0
 
-# We store functions so objects (e.g. SileroVADAnalyzer) don't get instantiated.
-# The function will be called when the desired transport gets selected.
-transport_params = {
-    'daily': lambda: DailyParams(
-        audio_in_enabled=True,
-        audio_out_enabled=True,
-        vad_analyzer=SileroVADAnalyzer(),
-    ),
-    'twilio': lambda: FastAPIWebsocketParams(
-        audio_in_enabled=True,
-        audio_out_enabled=True,
-        vad_analyzer=SileroVADAnalyzer(),
-    ),
-    'webrtc': lambda: TransportParams(
-        audio_in_enabled=True,
-        audio_out_enabled=True,
-        vad_analyzer=SileroVADAnalyzer(),
-    ),
-}
+# Every word the model writes is spoken, so it is asked to write for the ear.
+SYSTEM_PROMPT = (
+    'You are a friendly voice assistant and an expert in meteorology. '
+    'Introduce yourself in one sentence, then invite the user to ask about the weather in any city, '
+    'in Celsius or Fahrenheit. When they ask, call the weather tool and answer in one or two short sentences. '
+    'Your words are spoken aloud, so use no markdown, lists, emoji or special characters. '
+    'After you answer, stop and wait for the next question.'
+)
 
-
-async def run_example(transport: BaseTransport, _: argparse.Namespace, handle_sigint: bool) -> None:
-    logger.info(f'Starting bot')
-
-    # Speach-to-text service
-    stt = SambaNovaSTTService(
-        model='Whisper-Large-v3',
-        api_key=os.getenv('SAMBANOVA_API_KEY'),
-    )
-
-    # Text-to-speech service
-    tts = CartesiaTTSService(
-        api_key=os.getenv('CARTESIA_API_KEY'),
-        voice_id='71a7ad14-091c-4e8e-a314-022ece01c121',  # British Reading Lady
-    )
-
-    # Text-to-speech service (alternative)
-    # tts = DeepgramTTSService(api_key=os.getenv('DEEPGRAM_API_KEY'), voice='aura-2-thalia-en', sample_rate=24000)
-
-    # LLM service
-    sambanova_api_key = os.getenv('SAMBANOVA_API_KEY')
-    if isinstance(sambanova_api_key, str):
-        llm = SambaNovaLLMService(
-            api_key=sambanova_api_key,
-            model='Llama-4-Maverick-17B-128E-Instruct',
-            params=SambaNovaLLMService.InputParams(temperature=0.7, max_tokens=1024),
-        )
-    else:
-        raise ValueError('SAMBANOVA_API_KEY is not defined.')
-
-    # You can also register a function_name of None to get all functions
-    # sent to the same callback with an additional function_name parameter
-    llm.register_function('get_current_weather', fetch_weather)
-
-    @llm.event_handler('on_function_calls_started')  # type: ignore
-    async def on_function_calls_started(service, function_calls):  # noqa
-        await tts.queue_frame(TTSSpeakFrame('Let me check on that.'))
-
-    # Define weather function using standardized schema
-    weather_function = FunctionSchema(
-        name='get_current_weather',
-        description='Get the current weather',
-        properties={
-            'location': {
-                'type': 'string',
-                'description': 'The city and state.',
-            },
-            'format': {
-                'type': 'string',
-                'enum': ['celsius', 'fahrenheit'],
-                'description': "The temperature unit to use. Infer this from the user's location.",
-            },
+WEATHER_TOOL = FunctionSchema(
+    name='get_current_weather',
+    description='Get the current weather in a city',
+    properties={
+        'location': {'type': 'string', 'description': 'The city and country, for example Paris, France.'},
+        'format': {
+            'type': 'string',
+            'enum': ['celsius', 'fahrenheit'],
+            'description': "The temperature unit. Infer it from the user's location unless they say otherwise.",
         },
-        required=['location', 'format'],
+    },
+    required=['location', 'format'],
+)
+
+
+def check_env() -> None:
+    """Stop at startup, with a plain message, when a key is missing."""
+    missing = [name for name in REQUIRED_ENV if not os.getenv(name, '').strip()]
+    if missing:
+        lines = [f'{name} is not set. Copy .env.example to .env and add your key.' for name in missing]
+        raise SystemExit('\n'.join(lines))
+
+
+def require_env(name: str) -> str:
+    value = os.getenv(name, '').strip()
+    if not value:
+        raise RuntimeError(f'{name} is not set. Copy .env.example to .env and add your key.')
+    return value
+
+
+class Filler:
+    """Says "Let me check on that" while a function call runs, at most once per FILLER_COOLDOWN_S."""
+
+    def __init__(self, tts: Any) -> None:
+        self._tts = tts
+        self._last_spoken: float | None = None
+
+    async def on_function_calls_started(self, service: Any, function_calls: Any) -> None:
+        now = time.monotonic()
+        if self._last_spoken is not None and now - self._last_spoken < FILLER_COOLDOWN_S:
+            return
+        self._last_spoken = now
+        await self._tts.queue_frame(TTSSpeakFrame('Let me check on that.'))
+
+
+async def get_current_weather(params: FunctionCallParams) -> None:
+    """Stand-in for a real weather API: always returns the same conditions."""
+    # A model may ignore the enum's casing and send "Fahrenheit".
+    unit = str(params.arguments.get('format', 'celsius')).strip().lower()
+    temperature = '68 degrees Fahrenheit' if unit == 'fahrenheit' else '20 degrees Celsius'
+    await params.result_callback({'conditions': 'sunny', 'temperature': temperature})
+
+
+async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
+    logger.info('Starting bot')
+
+    # Speech to text. SambaCloud's public API has no speech model, so Deepgram does this part.
+    stt = DeepgramSTTService(api_key=require_env('DEEPGRAM_API_KEY'))
+    tts = DeepgramTTSService(
+        api_key=require_env('DEEPGRAM_API_KEY'),
+        settings=DeepgramTTSService.Settings(voice='aura-2-thalia-en'),
     )
 
-    # Create tools schema
-    tools = ToolsSchema(standard_tools=[weather_function])
+    llm = SambaNovaLLMService(
+        api_key=require_env('SAMBANOVA_API_KEY'),
+        settings=SambaNovaLLMService.Settings(
+            model=MODEL,
+            temperature=0.7,
+            max_tokens=1024,
+            system_instruction=SYSTEM_PROMPT,
+            extra={'reasoning_effort': 'low'} if MODEL in REASONING_MODELS else {},
+        ),
+    )
+    llm.register_function('get_current_weather', get_current_weather)
 
-    # Define system message
-    messages = [
-        {
-            'role': 'system',
-            'content': (
-                'You are a helpful Large Language Model assistant participating in a WebRTC call. '
-                'You are an expert in meteorology and weather forecasting. '
-                'Your goal is to demonstrate your weather forecasting capabilities in a succinct and clear manner. '
-                'Please introduce yourself to the user shortly, and invite them '
-                'to ask about the weather in any city and country, '
-                'as well as their preferred temperature unit, Celsius or Fahrenheit. '
-                'Then wait for their question. '
-                'When responding, elaborate in a conversational, creative, and helpful way. '
-                'Your output will be converted to audio, so do not include any special characters in your answers. '
-                'Once you have given your final answer, please stop unless the user asks another question.'
-            ),
-        },
-    ]
-    # Create context with system message and tools
-    context = OpenAILLMContext(messages, tools)
+    llm.add_event_handler('on_function_calls_started', Filler(tts).on_function_calls_started)
 
-    # Context aggregator
-    context_aggregator = llm.create_context_aggregator(context)
+    context = LLMContext(tools=ToolsSchema(standard_tools=[WEATHER_TOOL]))
+    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
+    )
 
-    # Set up pipeline
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
-            context_aggregator.user(),
+            user_aggregator,
             llm,
             tts,
             transport.output(),
-            context_aggregator.assistant(),
+            assistant_aggregator,
         ]
     )
 
-    # Create and configure task
-    task = PipelineTask(
-        pipeline,
-        params=PipelineParams(
-            allow_interruptions=True,
-            enable_metrics=True,
-            enable_usage_metrics=True,
-        ),
-    )
+    worker = PipelineWorker(pipeline, params=PipelineParams(enable_metrics=True, enable_usage_metrics=True))
 
-    @transport.event_handler('on_client_connected')  # type: ignore
-    async def on_client_connected(transport, client):  # noqa
-        logger.info(f'Client connected')
-        # Kick off the conversation.
-        await task.queue_frames([context_aggregator.user().get_context_frame()])
+    async def on_client_connected(transport: Any, client: Any) -> None:
+        logger.info('Client connected')
+        # Do not use the developer role here: gemma-4-31B-it rejects it with a 400.
+        context.add_message({'role': 'user', 'content': 'Say hello and introduce yourself.'})
+        await worker.queue_frames([LLMRunFrame()])
 
-    @transport.event_handler('on_client_disconnected')  # type: ignore
-    async def on_client_disconnected(transport, client):  # noqa
-        logger.info(f'Client disconnected')
-        await task.cancel()
+    transport.add_event_handler('on_client_connected', on_client_connected)
 
-    runner = PipelineRunner(handle_sigint=handle_sigint)
+    async def on_client_disconnected(transport: Any, client: Any) -> None:
+        logger.info('Client disconnected')
+        await worker.cancel()
 
-    await runner.run(task)
+    transport.add_event_handler('on_client_disconnected', on_client_disconnected)
+
+    runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
+    await runner.add_workers(worker)
+    await runner.run()
+
+
+async def bot(runner_args: RunnerArguments) -> None:
+    """Entry point the Pipecat runner calls for every connection."""
+    transport_params = {
+        'daily': lambda: DailyParams(audio_in_enabled=True, audio_out_enabled=True),
+        'webrtc': lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+    }
+    transport = await create_transport(runner_args, transport_params)
+    await run_bot(transport, runner_args)
 
 
 if __name__ == '__main__':
-    from pipecat.examples.run import main
+    check_env()
 
-    main(run_example, transport_params=transport_params)
+    from pipecat.runner.run import main
+
+    main()

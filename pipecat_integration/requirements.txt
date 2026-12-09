@@ -1,5 +1,2 @@
-python-dotenv==1.1.0
-fastapi==0.115.13
-uvicorn==0.34.3
-pipecat-ai-small-webrtc-prebuilt==0.7.0
-pipecat-ai[sambanova, webrtc, cartesia, silero, daily]
+python-dotenv==1.2.4
+pipecat-ai[sambanova,webrtc,silero,deepgram,daily,runner]==1.17.0
