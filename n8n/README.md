@@ -59,13 +59,17 @@ Follow the steps below to import and run the workflow in your own n8n environmen
 * Open each **Chat Model** node in the workflow.
 * Open the Credential menu and add your SambaNova Cloud `API key` and `Base URL` https://api.sambanova.ai/v1. (Note that SambaNova Cloud supports OpenAI-compatible APIs.)
 * In the `Model` list, select an appropriate model, e.g., `MiniMax-M3.1-Flash`.
+* The nodes arrive with **Model Supports Reasoning** turned on and **Reasoning Effort** set to **Low** under Options.
+  `MiniMax-M3.1-Flash` reasons before it answers, and Low keeps each turn quicker. If you pick a model that does not
+  reason, turn **Model Supports Reasoning** off. An n8n version that does not show these options ignores them.
 
 #### Example: Chat Model configuration
 <img src="images/n8n_llm.png" alt="Chat Model Setup" width="400" />
 
 ### 4. Set up Google Sheets node
 * In the **Google Sheets** node, set up your **Google Sheets credentials**.
-* Specify the appropriate `Document` and `Sheet` that match your spreadsheet.
+* Specify the appropriate `Document` and `Sheet` that match your spreadsheet. The workflow ships with both empty and
+  is imported switched off, so it does not point at anyone else's sheet.
 * Under `Values to Send`, make sure to specify the correct column names.
 
 #### Example: Google Sheets configuration
