@@ -56,13 +56,16 @@ def require_env(name: str) -> str:
     return value
 
 
-# Model families that reason before they answer.
-REASONING_MODELS = ('gpt-oss', 'MiniMax', 'GLM')
+# Models that reason before they answer and were checked to accept reasoning_effort on SambaCloud. An exact list, not
+# a name prefix: a prefix would also send the setting to a non-reasoning model of the same family, and would miss
+# reasoning models of another one. To use a reasoning model that is not here, look at a raw stream first (its thinking
+# should not arrive inside `content`, which is spoken), then add its ID.
+REASONING_MODELS = frozenset({'gpt-oss-120b', 'MiniMax-M3.1-Flash', 'GLM-5.3'})
 
 
 def reasoning_effort(model: str) -> Literal['low'] | None:
     """Reasoning models think before they answer, and that time is silence. Keep it short."""
-    return 'low' if model.startswith(REASONING_MODELS) else None
+    return 'low' if model in REASONING_MODELS else None
 
 
 class PcmBuffer:
@@ -246,7 +249,8 @@ async def answer(
                 speaking = asyncio.create_task(speak())
             elif speaking.done():
                 speaking.result()  # Cartesia already failed: raise its error now, not after the answer
-            print(text, end='', flush=True)
+            # The model sometimes starts a new paragraph. Indent every line, not only the first.
+            print(text.replace('\n', '\n  '), end='', flush=True)
             reply.append(text)
             await ctx.push(text)
         if speaking is not None:

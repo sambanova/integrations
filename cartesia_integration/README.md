@@ -93,8 +93,10 @@ async for event in ctx.receive():     # runs at the same time, in its own task
 A few details worth knowing:
 
 - **Reasoning models.** The default, `MiniMax-M3.1-Flash`, is a reasoning model, like `GLM-5.3` and
-  `gpt-oss-120b`. It thinks first, and that time is silence. For these models the request sets
-  `reasoning_effort='low'`, and only the answer itself (`delta.content`) is ever spoken, never the reasoning.
+  `gpt-oss-120b`. It thinks first, and that time is silence. For these three model IDs the request sets
+  `reasoning_effort='low'`, which SambaCloud accepts for each of them. It switches `GLM-5.3`'s reasoning off and
+  shortens `MiniMax-M3.1-Flash`'s. Only the answer itself (`delta.content`) is ever spoken. On SambaCloud these models
+  send their reasoning in a separate `reasoning` field of the stream, never inside `content`.
   `gemma-4-31B-it` does not reason, so it needs no setting.
 - **English only.** The voice is asked for English (`language='en'` in `main.py`). An answer in another language
   is still read out, but with an English accent. Cartesia supports other languages: change `language` and pick a
@@ -113,6 +115,8 @@ A few details worth knowing:
 - **`Cartesia: …`**: the message is Cartesia's. A wrong `CARTESIA_VOICE_ID` or a plan without access to
   `CARTESIA_MODEL` are the usual causes.
 - **`You need to install cartesia[websockets]`**: install from `requirements.txt`, which includes that extra.
-- **Silence before the first word**: the model is probably reasoning first. `main.py` already asks the
-  `MiniMax`, `GLM` and `gpt-oss` families for `reasoning_effort='low'`. If you use another reasoning model, add its
-  name prefix to `REASONING_MODELS` in `main.py`, or switch to `gemma-4-31B-it`, which does not reason.
+- **Silence before the first word**: the model is probably reasoning first. `main.py` already asks
+  `MiniMax-M3.1-Flash`, `GLM-5.3` and `gpt-oss-120b` for `reasoning_effort='low'`. For a quicker start, switch to
+  `GLM-5.3`, where that setting turns the reasoning off, or to `gemma-4-31B-it`, which does not reason. If you use
+  another reasoning model, check in a raw stream that its thinking arrives outside `content`, then add its exact ID
+  to `REASONING_MODELS` in `main.py`.
