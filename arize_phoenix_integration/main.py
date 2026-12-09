@@ -37,9 +37,10 @@ load_dotenv()
 # explicitly: a client created without a base URL defaults to api.openai.com, and would send the key there.
 SAMBANOVA_BASE_URL = 'https://api.sambanova.ai/v1'
 
-MODEL = os.getenv('SAMBANOVA_MODEL', 'MiniMax-M3.1-Flash')
-PHOENIX_ENDPOINT = os.getenv('PHOENIX_ENDPOINT', 'http://localhost:6006')
-PROJECT_NAME = os.getenv('PHOENIX_PROJECT_NAME', 'sambacloud-tracing')
+# `or` rather than a getenv default: a blank `SAMBANOVA_MODEL=` in .env is set but empty, and would otherwise be used.
+MODEL = os.getenv('SAMBANOVA_MODEL') or 'MiniMax-M3.1-Flash'
+PHOENIX_ENDPOINT = (os.getenv('PHOENIX_ENDPOINT') or 'http://localhost:6006').rstrip('/')  # no '//v1/traces'
+PROJECT_NAME = os.getenv('PHOENIX_PROJECT_NAME') or 'sambacloud-tracing'
 
 
 def sambanova_api_key() -> str:
@@ -51,6 +52,13 @@ def sambanova_api_key() -> str:
 
 def one_line(text: str | None, limit: int = 160) -> str:
     return ' '.join((text or '').split())[:limit]
+
+
+def no_scores_message(results: pd.DataFrame, name: str) -> str:
+    """Why the judge returned nothing. The execution-details column is missing when the evaluator itself failed."""
+    details = results.get(f'{name}_execution_details')
+    why = details.tolist() if details is not None else 'no execution details were returned'
+    return f'The judge returned no scores: {why}'
 
 
 def judge_llm() -> LLM:
@@ -85,45 +93,49 @@ def trace() -> None:
     instrumentor.instrument(tracer_provider=provider)
     client = OpenAI(base_url=SAMBANOVA_BASE_URL, api_key=sambanova_api_key())
 
-    # MiniMax models reason before they answer, and reasoning tokens count against max_tokens. Keep it generous.
-    chat = client.chat.completions.create(
-        model=MODEL,
-        temperature=1,
-        max_tokens=2000,
-        messages=[{'role': 'user', 'content': 'What are your capabilities?'}],
-    )
-    print('chat   :', one_line(chat.choices[0].message.content))
-    if chat.usage:
-        print('usage  :', f'{chat.usage.prompt_tokens} prompt + {chat.usage.completion_tokens} completion tokens')
+    try:
+        # MiniMax models reason before they answer, and reasoning tokens count against max_tokens. Keep it generous.
+        # The prompts avoid asking the model about itself: it answers such questions from its training, not from
+        # what is serving it.
+        chat = client.chat.completions.create(
+            model=MODEL,
+            temperature=1,
+            max_tokens=2000,
+            messages=[{'role': 'user', 'content': 'Explain what distributed tracing is in two sentences.'}],
+        )
+        print('chat   :', one_line(chat.choices[0].message.content))
+        if chat.usage:
+            print('usage  :', f'{chat.usage.prompt_tokens} prompt + {chat.usage.completion_tokens} completion tokens')
 
-    stream = client.chat.completions.create(
-        model=MODEL,
-        temperature=1,
-        max_tokens=2000,
-        stream=True,
-        stream_options={'include_usage': True},
-        messages=[{'role': 'user', 'content': 'Name three things you can do, in one sentence.'}],
-    )
-    print('stream :', one_line(''.join(c.choices[0].delta.content or '' for c in stream if c.choices)))
+        stream = client.chat.completions.create(
+            model=MODEL,
+            temperature=1,
+            max_tokens=2000,
+            stream=True,
+            stream_options={'include_usage': True},
+            messages=[{'role': 'user', 'content': 'Name three uses of a trace, in one sentence.'}],
+        )
+        print('stream :', one_line(''.join(c.choices[0].delta.content or '' for c in stream if c.choices)))
 
-    tool_reply = client.chat.completions.create(
-        model=MODEL,
-        temperature=1,
-        max_tokens=2000,
-        tools=[GET_WEATHER],
-        messages=[{'role': 'user', 'content': "What's the weather in Paris?"}],
-    )
-    calls = tool_reply.choices[0].message.tool_calls or []
-    for call in calls:
-        if call.type == 'function':
-            print('tool   :', call.function.name, call.function.arguments)
-    if not calls:
-        print('tool   : the model answered in text and made no tool call')
-
-    provider.force_flush()  # spans are exported in batches; make sure the last ones leave before the script exits
-    # With `python main.py all` the later steps run in this process. Remove the patch so their calls, which are not
-    # what this step is about, do not end up in the traced project.
-    instrumentor.uninstrument()
+        tool_reply = client.chat.completions.create(
+            model=MODEL,
+            temperature=1,
+            max_tokens=2000,
+            tools=[GET_WEATHER],
+            messages=[{'role': 'user', 'content': "What's the weather in Paris?"}],
+        )
+        calls = tool_reply.choices[0].message.tool_calls or []
+        for call in calls:
+            if call.type == 'function':
+                print('tool   :', call.function.name, call.function.arguments)
+        if not calls:
+            print('tool   : the model answered in text and made no tool call')
+    finally:
+        # Also on a failed call, so the error span is exported and the SDK is left unpatched.
+        provider.force_flush()  # spans are exported in batches; make sure the last ones leave before the script exits
+        # With `python main.py all` the later steps run in this process. Remove the patch so their calls, which are
+        # not what this step is about, do not end up in the traced project.
+        instrumentor.uninstrument()
     print(f'traces : {PHOENIX_ENDPOINT} -> project "{PROJECT_NAME}"')
 
 
@@ -154,7 +166,7 @@ def judge() -> None:
 
     if 'correctness_score' not in results.columns:
         # The judge failed on every row. The execution details say why (see Troubleshooting in the README).
-        raise SystemExit(f'The judge returned no scores: {results["correctness_execution_details"].tolist()}')
+        raise SystemExit(no_scores_message(results, 'correctness'))
 
     print(f'judge model: {MODEL}')
     for i, row in rows.iterrows():
@@ -187,9 +199,24 @@ def fetch_llm_spans(client: Client, wait_seconds: int = 30) -> pd.DataFrame:
         time.sleep(2)
 
 
+def judgeable_spans(spans: pd.DataFrame) -> pd.DataFrame:
+    """Keep the LLM spans that have both an input and an output. A failed call (401, 404 model_not_found) leaves a
+    span with no output: judging it would grade the text 'nan', so it is skipped and reported instead."""
+    needed = ['attributes.input.value', 'attributes.output.value']
+    missing = [column for column in needed if column not in spans.columns]
+    if missing:
+        raise SystemExit(f'The LLM spans have no {missing} column. Did the calls in `python main.py trace` fail?')
+    usable = spans.dropna(subset=needed).copy()
+    if skipped := len(spans) - len(usable):
+        print(f'skipping {skipped} span(s) with no input or output (a failed call leaves none)')
+    if not len(usable):
+        raise SystemExit('None of the LLM spans has an output to judge. Run `python main.py trace` and check it.')
+    return usable
+
+
 def annotate() -> None:
     client = Client(base_url=PHOENIX_ENDPOINT)
-    spans = fetch_llm_spans(client)
+    spans = judgeable_spans(fetch_llm_spans(client))
     # The evaluator fills {question} and {answer} from columns of the same names.
     spans['question'] = spans['attributes.input.value'].astype(str).str.slice(0, 600)
     spans['answer'] = spans['attributes.output.value'].astype(str).str.slice(0, 1500)
@@ -204,7 +231,7 @@ def annotate() -> None:
         async_evaluate_dataframe(dataframe=spans, evaluators=[helpfulness], concurrency=3, hide_tqdm_bar=True)
     )
     if 'helpfulness_score' not in results.columns:
-        raise SystemExit(f'The judge returned no scores: {results["helpfulness_execution_details"].tolist()}')
+        raise SystemExit(no_scores_message(results, 'helpfulness'))
 
     # Turns the score columns into the shape Phoenix expects, indexed by span id, then attaches them to the spans.
     annotations = to_annotation_dataframe(dataframe=results)
@@ -247,14 +274,19 @@ def experiment() -> None:
     # The template uses {{reference}} and {{output}}. Map them onto the dataset example and the task's return value.
     correctness = bind_evaluator(evaluator=judge_model, input_mapping={'reference': 'reference.expected_answer'})
 
-    def task(input: dict[str, Any]) -> str | None:  # Phoenix passes the example's input here
+    def task(input: dict[str, Any]) -> str:  # Phoenix passes the example's input here
         reply = sambanova.chat.completions.create(
             model=MODEL,
             temperature=1,
             max_tokens=2000,
             messages=[{'role': 'user', 'content': input['question'] + ' Answer with the city name only.'}],
         )
-        return reply.choices[0].message.content
+        content = reply.choices[0].message.content
+        if content is None:
+            # A reasoning model can spend all of max_tokens on reasoning. Raising makes Phoenix record a task error
+            # instead of handing the judge the text 'None' to mark incorrect.
+            raise ValueError('The model returned no text. Its reasoning may have used all of max_tokens.')
+        return content
 
     ran = phoenix.experiments.run_experiment(
         dataset=dataset,
@@ -268,12 +300,24 @@ def experiment() -> None:
         run.experiment_run_id: run.result for run in ran['evaluation_runs'] if isinstance(run.result, dict)
     }
     scores = []
+    failed = 0
     print(f'\nexperiment {ran["experiment_id"]} on dataset {dataset.name}')
     for task_run in ran['task_runs']:
+        question = questions[task_run['dataset_example_id']]
+        if task_run.get('error'):
+            # Phoenix still sends a failed run to the judge. Show the task error, and keep the run out of the mean.
+            failed += 1
+            print(f'  {question:<34} task error: {one_line(str(task_run["error"]), 80)}')
+            continue
         verdict = verdicts.get(task_run['id'], {})
         scores.append(verdict.get('score') or 0.0)
-        print(f'  {questions[task_run["dataset_example_id"]]:<34} {task_run["output"]!s:<10} -> {verdict.get("label")}')
-    print(f'mean correctness: {sum(scores) / len(scores):.2f} over {len(scores)} examples')
+        print(f'  {question:<34} {task_run["output"]!s:<10} -> {verdict.get("label")}')
+    if scores:
+        print(f'mean correctness: {sum(scores) / len(scores):.2f} over {len(scores)} examples')
+    else:
+        print('no task run succeeded, so there is no mean correctness. See the experiment in Phoenix.')
+    if failed:
+        print(f'{failed} task run(s) failed and are not counted.')
     print(f'open {PHOENIX_ENDPOINT}/datasets to compare experiments')
 
 

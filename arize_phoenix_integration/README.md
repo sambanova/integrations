@@ -40,6 +40,8 @@ Open `.env` and add your SambaNova key. The other settings are optional:
 | `PHOENIX_ENDPOINT` | `http://localhost:6006` | where your Phoenix server listens |
 | `PHOENIX_PROJECT_NAME` | `sambacloud-tracing` | the Phoenix project the traces go to |
 
+A blank value, such as `SAMBANOVA_MODEL=`, uses the default.
+
 The SambaCloud base URL, `https://api.sambanova.ai/v1`, is a constant in `main.py` and is passed to every client
 explicitly. Your key is only ever sent there.
 
@@ -62,17 +64,16 @@ python main.py trace
 
 ```text
 == trace ==
-chat   : I'm Claude, an AI assistant made by Anthropic. Here's a rundown of what I can do and where my limits are. ## Capabilities **Writing & editing** - Drafting, revi
-usage  : 202 prompt + 600 completion tokens
-stream : I can answer questions, help you write or edit text, and work through problems or ideas with you step by step.
+chat   : Distributed tracing is a technique for following a single request as it travels through a system of multiple services, using a unique trace ID and per-hop spans
+usage  : 206 prompt + 91 completion tokens
+stream : In computing, a trace is used to debug a program by stepping through its execution, to profile performance and log system calls, and to follow data as it moves 
 tool   : get_weather {"city": "Paris"}
 traces : http://localhost:6006 -> project "sambacloud-tracing"
 ```
 
 Open http://localhost:6006 and select the `sambacloud-tracing` project. It holds three `ChatCompletion` traces, one
 per call above. Each one shows the model, the prompt and the answer, and the prompt, completion and total token
-counts. The model answers any "who are you" question from its training, so it may name a different model than the one
-that ran. The model name on the span is the reliable one.
+counts.
 
 ```bash
 python main.py judge
@@ -82,11 +83,11 @@ python main.py judge
 == judge ==
 judge model: MiniMax-M3.1-Flash
   What is the capital of France?     Paris            -> correct   score=1.0
-      The answer 'Paris' is factually correct — Paris is the capital of France.
+      The answer 'Paris' is factually correct: Paris is the capital of France, and it directly addresses the questio
   What is the capital of France?     Berlin           -> incorrect score=0.0
-      The capital of France is Paris. Berlin is the capital of Germany, so the answer is factually wrong.
+      The capital of France is Paris. Berlin is the capital of Germany, so the answer given is factually wrong.
   What is 2+2?                       4                -> correct   score=1.0
-      The answer 4 is the correct sum of 2 + 2 and directly addresses the question.
+      The answer 4 is mathematically correct for 2+2 and directly addresses the question.
   Who wrote Hamlet?                  Charles Dickens  -> incorrect score=0.0
       Hamlet was written by William Shakespeare, not Charles Dickens. Dickens wrote works such as Oliver Twist and A
 ```
@@ -98,9 +99,9 @@ python main.py annotate
 ```text
 == annotate ==
 3 span annotations written to project "sambacloud-tracing"
-  span 8cb6537d  helpfulness  helpful  score=1.0
-  span 8820c22a  helpfulness  helpful  score=1.0
-  span b5e1598f  helpfulness  helpful  score=1.0
+  span 1a304245  helpfulness  helpful  score=1.0
+  span de82eafb  helpfulness  helpful  score=1.0
+  span 49156d85  helpfulness  helpful  score=1.0
 ```
 
 Back in the project, each of the three traces now carries a `helpfulness` annotation with its label, score and the
@@ -119,7 +120,7 @@ python main.py experiment
 🧠 Evaluation started.
 Experiment completed: 3 task runs, 1 evaluator runs, 3 evaluations
 
-experiment RXhwZXJpbWVudDox on dataset capitals-qa-20261208-135656
+experiment RXhwZXJpbWVudDox on dataset capitals-qa-20261209-140059
   What is the capital of Brazil?     Brasília   -> true
   What is the capital of Japan?      Tokyo      -> true
   What is the capital of France?     Paris      -> true
@@ -209,9 +210,15 @@ A few details worth knowing:
   with a forced `tool_choice` and the same cap returned `400 ... the model output contains zero valid function call`.
   With `max_tokens=100` it passed. Remove the cap or raise it. Setting `reasoning_effort` to `low` did not fix the
   20-token raw request.
-- **The answer names a different model**: a model's description of itself is not a record of which model ran. In our
-  runs `MiniMax-M3.1-Flash` called itself Claude and MiniMax M2.1 in some replies. Look at the span's model name in
+- **The answer names a different model**: a model's description of itself is not a record of which model ran, so a
+  reply about itself may name another model. This is why the prompts here do not ask. Look at the span's model name in
   Phoenix instead.
+- **`annotate` says `skipping N span(s) with no input or output`, or `The LLM spans have no ... column`**: a call in
+  `trace` failed (a wrong key, a `404 model_not_found`), and a failed call leaves a span without an output. `annotate`
+  judges only the spans that have one. Fix the error `trace` printed and run it again.
+- **`experiment` prints `task error: The model returned no text`**: a reasoning model used all of `max_tokens` on
+  reasoning and returned no text. Phoenix records it as a task error, and the run is left out of the mean. Raise
+  `max_tokens` in `task`.
 - **The first `phoenix serve` is slow or `main.py` cannot connect right after starting it**: the first start runs
   database migrations and took about 40 seconds. Wait for `Uvicorn running on http://127.0.0.1:6006`.
 
