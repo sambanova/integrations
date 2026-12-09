@@ -1,0 +1,8 @@
+arize-phoenix==22.2.0
+arize-phoenix-client==3.8.0
+arize-phoenix-evals==3.10.0
+arize-phoenix-otel==0.17.3
+openinference-instrumentation-openai==0.1.78
+openai==3.66.0
+pandas==3.1.2
+python-dotenv==1.2.4
