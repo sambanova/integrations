@@ -1,3 +1,9 @@
+#
+# Copyright (c) 2024–2025, Daily
+#
+# SPDX-License-Identifier: BSD 2-Clause License
+#
+
 """A voice weather agent: SambaCloud for the LLM, Deepgram for speech, Pipecat to run the pipeline.
 
     python main.py
@@ -6,6 +12,7 @@ Open http://localhost:7860 in a browser, allow the microphone, and ask about the
 """
 
 import os
+import time
 from typing import Any
 
 from dotenv import load_dotenv
@@ -32,6 +39,18 @@ load_dotenv(override=True)
 
 MODEL = os.getenv('SAMBANOVA_MODEL') or 'MiniMax-M3.1-Flash'
 
+# Models that reason before they answer and were checked to accept reasoning_effort on SambaCloud. On a call the time
+# spent reasoning is silence, so these are asked to keep it short. Other models do not get the setting.
+REASONING_MODELS = frozenset({'MiniMax-M3.1-Flash', 'GLM-5.3', 'gpt-oss-120b'})
+
+# The two keys the example cannot run without. They are checked when the program starts, because run_bot only runs
+# once a browser connects, and by then the server is already up and the failure is hard to see.
+REQUIRED_ENV = ('SAMBANOVA_API_KEY', 'DEEPGRAM_API_KEY')
+
+# "Let me check on that" is said once per question. A question that reaches the bot as two turns would otherwise make
+# the bot say it twice in a row.
+FILLER_COOLDOWN_S = 10.0
+
 # Every word the model writes is spoken, so it is asked to write for the ear.
 SYSTEM_PROMPT = (
     'You are a friendly voice assistant and an expert in meteorology. '
@@ -56,16 +75,40 @@ WEATHER_TOOL = FunctionSchema(
 )
 
 
+def check_env() -> None:
+    """Stop at startup, with a plain message, when a key is missing."""
+    missing = [name for name in REQUIRED_ENV if not os.getenv(name, '').strip()]
+    if missing:
+        lines = [f'{name} is not set. Copy .env.example to .env and add your key.' for name in missing]
+        raise SystemExit('\n'.join(lines))
+
+
 def require_env(name: str) -> str:
     value = os.getenv(name, '').strip()
     if not value:
-        raise SystemExit(f'{name} is not set. Copy .env.example to .env and add your key.')
+        raise RuntimeError(f'{name} is not set. Copy .env.example to .env and add your key.')
     return value
+
+
+class Filler:
+    """Says "Let me check on that" while a function call runs, at most once per FILLER_COOLDOWN_S."""
+
+    def __init__(self, tts: Any) -> None:
+        self._tts = tts
+        self._last_spoken: float | None = None
+
+    async def on_function_calls_started(self, service: Any, function_calls: Any) -> None:
+        now = time.monotonic()
+        if self._last_spoken is not None and now - self._last_spoken < FILLER_COOLDOWN_S:
+            return
+        self._last_spoken = now
+        await self._tts.queue_frame(TTSSpeakFrame('Let me check on that.'))
 
 
 async def get_current_weather(params: FunctionCallParams) -> None:
     """Stand-in for a real weather API: always returns the same conditions."""
-    unit = params.arguments.get('format', 'celsius')
+    # A model may ignore the enum's casing and send "Fahrenheit".
+    unit = str(params.arguments.get('format', 'celsius')).strip().lower()
     temperature = '68 degrees Fahrenheit' if unit == 'fahrenheit' else '20 degrees Celsius'
     await params.result_callback({'conditions': 'sunny', 'temperature': temperature})
 
@@ -87,16 +130,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             temperature=0.7,
             max_tokens=1024,
             system_instruction=SYSTEM_PROMPT,
-            # MiniMax-M3.1-Flash and GLM-5.3 reason before they answer. On a call that time is silence.
-            extra={'reasoning_effort': 'low'},
+            extra={'reasoning_effort': 'low'} if MODEL in REASONING_MODELS else {},
         ),
     )
     llm.register_function('get_current_weather', get_current_weather)
 
-    async def on_function_calls_started(service: Any, function_calls: Any) -> None:
-        await tts.queue_frame(TTSSpeakFrame('Let me check on that.'))
-
-    llm.add_event_handler('on_function_calls_started', on_function_calls_started)
+    llm.add_event_handler('on_function_calls_started', Filler(tts).on_function_calls_started)
 
     context = LLMContext(tools=ToolsSchema(standard_tools=[WEATHER_TOOL]))
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
@@ -148,6 +187,8 @@ async def bot(runner_args: RunnerArguments) -> None:
 
 
 if __name__ == '__main__':
+    check_env()
+
     from pipecat.runner.run import main
 
     main()

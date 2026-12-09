@@ -45,9 +45,8 @@ For more details, please refer to the following resources:
     Add your `SAMBANOVA_API_KEY` to the `.env` file. The example uses `MiniMax-M3.1-Flash` by default.
     Set `SAMBANOVA_MODEL` to try another model, for example `GLM-5.3`, `gemma-4-31B-it` or `gpt-oss-120b`.
 
-    <Tip>
-    Get your SambaNova API key [here](https://cloud.sambanova.ai/apis?utm_source=pipecat&utm_medium=external&utm_campaign=cloud_signup).
-    </Tip>
+    > [!TIP]
+    > Get your SambaNova API key [here](https://cloud.sambanova.ai/apis?utm_source=pipecat&utm_medium=external&utm_campaign=cloud_signup).
 
 2. Speech services.
     SambaCloud's public API has no speech-to-text model, so this example uses [Deepgram](https://deepgram.com/)
@@ -85,24 +84,26 @@ The first start takes up to a minute while Pipecat loads its models. When the se
 http://localhost:7860 in your browser, click connect, and allow the microphone.
 
 The bot greets you and invites you to ask about the weather in any city, in Celsius or Fahrenheit.
-Ask something like "What is the weather in Tokyo in Celsius?". The bot says "Let me check on that",
+Ask something like "What is the weather in Tokyo in Celsius?". The bot says "Let me check on that" (once per question),
 calls the `get_current_weather` function, and answers out loud. The function is a stand-in that always
 returns sunny weather at 20 degrees Celsius (68 degrees Fahrenheit), so replace it with a real weather API.
 
-`MiniMax-M3.1-Flash` and `GLM-5.3` reason before they answer, and on a call that time is silence.
-`main.py` passes `reasoning_effort: low` to SambaCloud to keep the pause before the first word short.
+`MiniMax-M3.1-Flash`, `GLM-5.3` and `gpt-oss-120b` reason before they answer, and on a call that time is silence.
+For these three models `main.py` passes `reasoning_effort: low` to SambaCloud to keep the pause before the first word
+short. Other models, such as `gemma-4-31B-it`, do not get the setting. To use another reasoning model, add its exact ID
+to `REASONING_MODELS` in `main.py`.
 
 ## 5. Troubleshooting
 
 - `ModuleNotFoundError: No module named 'pipecat.examples'` or `... 'sambanova.stt'`: you are running code written
   for an older Pipecat. Use the `main.py` in this directory with `pipecat-ai==1.17.0`.
 - `DEEPGRAM_API_KEY is not set` or `SAMBANOVA_API_KEY is not set`: copy `.env.example` to `.env` and add the keys.
+  `python main.py` checks both when it starts and names each one that is missing, so you see this before you open the
+  browser.
 - A 400 error that mentions the `developer` role: `gemma-4-31B-it` rejects that role. Keep the kick-off message in
   `main.py` as a `user` message.
 - A 404 `model_not_found`: model IDs are case-sensitive. Use the exact ID from the
   [SambaCloud models](https://docs.sambanova.ai/docs/en/models/sambacloud-models) page.
-- The bot says "Let me check on that" twice: your question reached the bot as two separate turns, for example
-  "What is the weather in Tokyo?" and "Celsius please." Ask in one sentence.
 
 ## 6. References
 For more details, please refer to the [Pipecat docs](https://docs.pipecat.ai/), the
