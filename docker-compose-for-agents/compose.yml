@@ -16,9 +16,9 @@ services:
       # --------------------------------------
       # SambaNova Agent configuration
       # --------------------------------------
-      SAMBANOVA_BASE_URL: ${SAMBANOVA_BASE_URL}
-      SAMBANOVA_CHAT_MODEL: ${SAMBANOVA_CHAT_MODEL}
-      SAMBANOVA_API_KEY: ${SAMBANOVA_API_KEY}
+      SAMBANOVA_BASE_URL: ${SAMBANOVA_BASE_URL:-https://api.sambanova.ai/v1}
+      SAMBANOVA_CHAT_MODEL: ${SAMBANOVA_CHAT_MODEL:-MiniMax-M3.1-Flash}
+      SAMBANOVA_API_KEY: ${SAMBANOVA_API_KEY:?Set SAMBANOVA_API_KEY in your .env file}
       SAMBANOVA_AGENT_NAME: sambanova_agent
       SAMBANOVA_AGENT_DESCRIPTION: Main assistant and project manager coordinator
       SAMBANOVA_AGENT_INSTRUCTION: |

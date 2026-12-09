@@ -24,7 +24,7 @@ The system consists of two main agents orchestrated by Docker Compose, which pla
 ### 🐙 Docker Compose Orchestration
 
 - **Central Role**: Docker Compose serves as the foundation for the entire multi-agent system
-- **Service Orchestration**: Manages the lifecycle of all three agents (SambaNova and Developer)
+- **Service Orchestration**: Manages the lifecycle of both agents (SambaNova and Developer)
 - **Configuration Management**: Defines agent prompts, model configurations, and service dependencies
   directly in the compose file
 - **Network Coordination**: Establishes secure inter-agent communication channels
@@ -42,7 +42,7 @@ The system consists of two main agents orchestrated by Docker Compose, which pla
 ### 🧠 Developer Agent
 
 - **Role**: Developer and problem-solving
-- **Model**: Qwen3-Coder
+- **Model**: Qwen3 8B (`ai/qwen3:8B-Q4_0`), run locally by Docker Model Runner
 - **Specialization**: programming problem-solving scenarios
 
 ## Features
@@ -68,7 +68,11 @@ The system consists of two main agents orchestrated by Docker Compose, which pla
 ### Configuration
 
 1. **You need a SambaNova API Key**: <https://cloud.sambanova.ai/apis?utm_source=docker&utm_medium=external&utm_campaign=cloud_signup>
-2. Create a `.env` file with the following content:
+2. Copy the example file and add your key:
+
+```bash
+cp .env.example .env
+```
 
 ```env
 SAMBANOVA_API_KEY=<your_sambanova_api_key>
@@ -76,7 +80,8 @@ SAMBANOVA_BASE_URL=https://api.sambanova.ai/v1
 SAMBANOVA_CHAT_MODEL=MiniMax-M3.1-Flash
 ```
 
-> look at the `.env.sample` file
+Only the key is required. If you leave `SAMBANOVA_BASE_URL` or `SAMBANOVA_CHAT_MODEL` out, or empty, the values above
+are used. An empty or missing key stops `docker compose` with an error before anything starts.
 
 ### ✋ All the prompts are defined in the 🐙 compose file
 
