@@ -1,0 +1,2 @@
+# `next dev` writes this agent-instructions file on every start
+/AGENTS.md
