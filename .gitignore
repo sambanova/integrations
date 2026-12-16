@@ -210,3 +210,4 @@ crewai_integration/finance_crews/knowledge/*
 crewai_integration/finance_crews/results/*
 knowledge/*
 results/*
+cognee_integration/.cognee/

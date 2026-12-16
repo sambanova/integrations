@@ -1,0 +1,2 @@
+Priya Nair manages the Lumen docs team. She prefers Markdown over reStructuredText.
+The Lumen docs team publishes release notes on the first Tuesday of every month.
