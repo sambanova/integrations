@@ -1,0 +1,4 @@
+rag_storage/
+server/rag_storage/
+server/inputs/
+lightrag.log
