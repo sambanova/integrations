@@ -1,0 +1,3 @@
+cognee==1.6.13
+fastembed==0.9.1
+python-dotenv==1.2.4
