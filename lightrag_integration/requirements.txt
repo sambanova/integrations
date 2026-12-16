@@ -1,0 +1,4 @@
+lightrag-hku[api]==1.5.8
+fastembed==0.10.0
+python-dotenv==1.2.4
+numpy==2.5.5

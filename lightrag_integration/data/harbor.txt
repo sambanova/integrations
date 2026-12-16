@@ -1,0 +1,7 @@
+Northwind Harbor is a coastal research station founded in 2009 by the marine biologist Dr. Elena Vasquez. The station is run by the Tidewater Institute, a non-profit organization based in Portland, Oregon.
+
+Dr. Vasquez leads the Kelp Restoration Project, which studies how giant kelp forests recover after marine heatwaves. The project is funded by the Pacific Conservation Fund and works closely with the Oregon State Diving Team, led by Marcus Chen. Marcus Chen's team surveys the kelp beds every month using autonomous underwater vehicles.
+
+In 2021 the station launched the Coral Nursery Initiative under the direction of Dr. Amara Okafor. Dr. Okafor previously worked with Dr. Vasquez at the Tidewater Institute and now supervises a group of six graduate students. The Coral Nursery Initiative shares its sensor data with the Kelp Restoration Project, and both programs publish their findings through the Tidewater Institute's open data portal.
+
+The Pacific Conservation Fund also finances the station's research vessel, the RV Halcyon, which Marcus Chen's team uses for offshore surveys. During the 2023 marine heatwave, the Halcyon carried Dr. Okafor's temperature sensors to eleven monitoring sites along the Oregon coast.
